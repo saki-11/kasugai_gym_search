@@ -2,6 +2,7 @@ import html
 import logging
 from collections import defaultdict
 from datetime import date
+from urllib.parse import urlencode
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 import search as search_module
@@ -14,16 +15,18 @@ def page(title, body):
     return f'<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>{CSS}</style></head><body><main><h1>{html.escape(title)}</h1>{body}</main></body></html>'
 
 @app.get('/',response_class=HTMLResponse)
-def index():
-    weekdays=''.join(f'<label><input type="checkbox" name="weekday" value="{i}">{n}</label>' for i,n in enumerate('月火水木金土日'))
+def index(search_date: date|None=Query(None),weekday: list[int]|None=Query(None),min_hours: float=Query(0),search_days: int=Query(7)):
+    weekdays=''.join(f'<label><input type="checkbox" name="weekday" value="{i}"{" checked" if weekday and i in weekday else ""}>{n}</label>' for i,n in enumerate('月火水木金土日'))
+    days_options=''.join(f'<option value="{value}"{" selected" if value==search_days else ""}>{label}</option>' for value,label in ((7,'1週間（7日）'),(14,'2週間（14日）'),(30,'約1か月（30日）'),(60,'約2か月（60日）')))
+    hours_options=''.join(f'<option value="{value}"{" selected" if float(value)==min_hours else ""}>{label}</option>' for value,label in (('0','指定なし'),('1','1時間以上'),('1.5','1時間30分以上'),('2','2時間以上'),('2.5','2時間30分以上'),('3','3時間以上')))
     body=f'''<div class="card"><form action="/search" method="get" id="form">
 <label>自治体</label><select name="city"><option value="KASUGAI">春日井市</option></select>
-<label>検索開始日</label><input type="date" name="search_date" value="{date.today().isoformat()}" required>
-<label>検索期間</label><select name="search_days"><option value="7">1週間（7日）</option><option value="14">2週間（14日）</option><option value="30">約1か月（30日）</option><option value="60">約2か月（60日）</option></select>
+<label>検索開始日</label><input type="date" name="search_date" value="{(search_date or date.today()).isoformat()}" required>
+<label>検索期間</label><select name="search_days">{days_options}</select>
 <label>検索する曜日</label><div class="weekdays">{weekdays}</div><div class="buttons"><button type="button" data-mode="weekday">平日</button><button type="button" data-mode="weekend">土日</button><button type="button" data-mode="all">すべて</button><button type="button" data-mode="clear">クリア</button></div>
 <p>曜日未選択なら期間内の全日を検索します。祝日は曜日に従います。</p>
 <label>利用目的</label><select name="purpose"><option value="volleyball">バレーボール</option></select>
-<label>最低連続空き時間</label><select name="min_hours"><option value="0">指定なし</option><option value="1">1時間以上</option><option value="1.5">1時間30分以上</option><option value="2">2時間以上</option><option value="2.5">2時間30分以上</option><option value="3">3時間以上</option></select>
+<label>最低連続空き時間</label><select name="min_hours">{hours_options}</select>
 <button class="primary" type="submit" id="submit">検索</button><p id="loading" hidden>検索中...</p></form></div>
 <script>const boxes=[...document.querySelectorAll('input[name="weekday"]')];document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{{const m=b.dataset.mode;boxes.forEach(x=>{{const n=Number(x.value);x.checked=m==='all'||(m==='weekday'&&n<5)||(m==='weekend'&&n>=5)}})}}));document.getElementById('form').addEventListener('submit',()=>{{document.getElementById('submit').disabled=true;document.getElementById('loading').hidden=false}});</script>'''
     return page('春日井市体育館空き検索',body)
@@ -65,5 +68,6 @@ def search(city: str=Query('KASUGAI'),search_date: date|None=Query(None),weekday
                 parts.append(f'<div class="slot">空き {html.escape(slot["time"])}（{slot["minutes"]}分）</div>')
         parts.append('</div>')
     if not groups:parts.append('<div class="card">条件に合う空き時間はありませんでした。</div>')
-    parts.append('<a class="back" href="/">条件を変更して再検索</a>')
+    query=urlencode({'city':city,'search_date':day.isoformat(),'search_days':search_days,'weekday':weekday or [],'purpose':purpose,'min_hours':min_hours},doseq=True)
+    parts.append(f'<a class="back" href="/?{html.escape(query,quote=True)}">条件を変更して再検索</a>')
     return page('検索結果',''.join(parts))
